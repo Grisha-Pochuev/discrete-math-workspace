@@ -1,0 +1,49 @@
+name: r61
+run-name: r61 bounded batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r61.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r61-batch
+  cancel-in-progress: false
+jobs:
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        slot: [133, 134, 135, 136]
+    env:
+      W: "4"
+      Q: "100,30,1"
+      LP: "999999999"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b27bce2baff356d4e1dc4ddaaca11940e26f59fd
+          sparse-checkout: r85
+          persist-credentials: false
+      - run: python3 -m pip install --quiet numpy==2.3.5 scipy==1.17.0
+      - name: Bounded run
+        env:
+          SLOT: ${{ matrix.slot }}
+        run: timeout --signal=TERM --kill-after=10s 20425s python3 r85/e43.py "$SLOT" 20400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r61-${{ matrix.slot }}
+          path: |
+            o/s.json
+            o/st.json
+            o/t*.bin
+          if-no-files-found: warn
+          retention-days: 7
