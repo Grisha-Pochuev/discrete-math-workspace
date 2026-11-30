@@ -1,0 +1,44 @@
+name: r76
+run-name: r76 bounded paired benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r76.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r76-bounded
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r76
+          persist-credentials: false
+      - run: python3 -m pip install --quiet numpy==2.3.5 scipy==1.17.0
+      - name: Run comparison
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat r76/s"$PART".* > r76/s"$PART".dat
+          timeout -k 10s 20425s python3 r76/run.py --part "$PART" --budget 20400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r76-${{ matrix.part }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 7
