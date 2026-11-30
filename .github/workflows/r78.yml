@@ -1,0 +1,44 @@
+name: r78
+run-name: r78 bounded paired benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r78.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r78-bounded
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [0, 1]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r78
+          persist-credentials: false
+      - run: python3 -m pip install --quiet numpy==2.3.5 scipy==1.17.0
+      - name: Run comparison
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat r78/s"$PART".* > r78/s"$PART".dat
+          timeout -k 10s 20425s python3 r78/run.py --part "$PART" --budget 20400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r78-${{ matrix.part }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 7
