@@ -1,0 +1,44 @@
+name: r124
+run-name: r124 bounded comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r124.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r124-bounded
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r124
+          persist-credentials: false
+      - run: g++ -std=c++17 -O3 -Wall -Wextra r124/run.cpp -o run
+      - name: Run comparison
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat r124/s"$PART".* > r124/s"$PART".dat
+          timeout -k 10s 20425s ./run r124/s"$PART".dat "$PART" "$(sha256sum r124/s"$PART".dat | cut -d ' ' -f 1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r124-${{ matrix.part }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 7
