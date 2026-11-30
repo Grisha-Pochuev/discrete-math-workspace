@@ -1,0 +1,44 @@
+name: r111
+run-name: r111 bounded paired benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r111.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r111-bounded
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r111
+          persist-credentials: false
+      - run: g++ -std=c++17 -O3 -Wall -Wextra r111/run.cpp -o run
+      - name: Run comparison
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat r111/s"$PART".* > r111/s"$PART".dat
+          timeout -k 10s 20425s ./run r111/s"$PART".dat "$PART" "$(sha256sum r111/s"$PART".dat | cut -d ' ' -f 1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r111-${{ matrix.part }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 7
