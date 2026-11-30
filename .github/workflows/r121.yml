@@ -1,0 +1,43 @@
+name: r121
+run-name: r121 bounded comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r121.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r121-bounded
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r121
+          persist-credentials: false
+      - name: Run comparison
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cat r121/s"$PART".[0-9][0-9] | base64 -d | gzip -dc > /tmp/model.json
+          python3 r121/run.py /tmp/model.json "$PART"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r121-${{ matrix.part }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 7
