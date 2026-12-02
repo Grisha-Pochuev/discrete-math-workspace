@@ -1,0 +1,58 @@
+name: r171
+run-name: r171 matrix batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r171.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r171-matrix
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r171
+          persist-credentials: false
+      - run: g++ -O3 -std=c++20 r171/q.cpp -o q
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          echo "part=$PART cores=$(nproc)"
+          mkdir results
+          printf -v p "%02d" "$PART"
+          pids=()
+          for i in 0 1 2 3; do
+            mkdir -p "results/$i"
+            (set -e; ulimit -v 2700000
+              cat "r171/d$p-$i".* | base64 -d | gzip -d > "results/$i/model.bin"
+              sha256sum "results/$i/model.bin" > "results/$i/hash.txt"
+              /usr/bin/time -v -o "results/$i/time.txt" timeout -k 15s 20000s ./q "results/$i/model.bin" > "results/$i/summary.json"
+              rm "results/$i/model.bin"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r171-${{ matrix.part }}
+          path: |
+            results/*/summary.json
+            results/*/hash.txt
+            results/*/time.txt
+          retention-days: 7
+          if-no-files-found: error
