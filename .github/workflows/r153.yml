@@ -1,0 +1,56 @@
+name: r153
+run-name: r153 matrix batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r153.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r153-matrix
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            r151
+            r152
+            r153
+          persist-credentials: false
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          mkdir results
+          if (( PART < 4 )); then
+            p=$PART; d=2; k=0; a=r151; b=a
+          else
+            p=$((PART-4)); d=4; k=1; a=r152; b=b
+          fi
+          cat "$a"/p2/g*/d.* | base64 -d | gzip -d > input.json
+          sha256sum input.json > results/input.sha256
+          g++ -std=c++17 -O3 -Wall -Wextra -pthread r153/x.cpp -o x
+          if (( PART == 0 )); then python3 r153/t.py ./x; fi
+          python3 r153/p.py input.json "r153/$b.json" "$k" > input.txt
+          sha256sum input.txt > results/model.sha256
+          echo "part=$PART cores=$(nproc)" 
+          head -n 1 input.txt
+          /usr/bin/time -v -o results/time.txt timeout -k 15s 20200s ./x "$p" "$d" 20100 < input.txt > results/summary.json
+          cat results/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r153-${{ matrix.part }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
