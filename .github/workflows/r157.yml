@@ -32,6 +32,7 @@ jobs:
           g++ -O3 -std=c++17 -Wall -Wextra r157/x.cpp -o x
           if (( PART == 0 )); then python3 r157/t.py ./x; fi
           echo "part=$PART cores=$(nproc)"
+          echo "revision=2"
           for j in $(seq 0 8); do
             cat r157/d"$j".* | base64 -d | gzip -d > "d$j"
             sha256sum "d$j" >> results/input.sha256

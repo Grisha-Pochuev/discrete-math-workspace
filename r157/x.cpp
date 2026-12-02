@@ -59,7 +59,7 @@ int main(int argc,char**argv){
   d.cuts.push_back(move(V));
  }
  d.w.assign(d.n,vector<int>(d.n));d.h=d.w;
- for(auto& r:d.w)for(int&w:r)if(!(cin>>w)||w<0||w>100000)return 2;
+ for(auto& r:d.w)for(int&w:r)if(!(cin>>w)||w<0||w>1000000)return 2;
  for(auto& r:d.h)for(int&w:r)if(!(cin>>w)||w<0||w>1)return 2;
  vector<array<P,5>> L=patterns(d);
  Opt B;int p=0;array<vector<int>,4>A;
