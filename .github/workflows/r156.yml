@@ -1,0 +1,57 @@
+name: r156
+run-name: r156 matrix batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r156.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r156-matrix
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r156
+          persist-credentials: false
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          mkdir results
+          g++ -O3 -std=c++17 -Wall -Wextra r156/x.cpp -o x
+          if (( PART == 0 )); then python3 r156/t.py ./x; fi
+          parent=$((PART/10)); group=$((PART%10))
+          cat r156/d"$parent".* | base64 -d | gzip -d > input
+          sha256sum input > results/input.sha256
+          echo "part=$PART cores=$(nproc)"
+          pids=()
+          for i in 0 1 2 3; do
+            n=$((4*group+i))
+            (ulimit -v 2700000
+             /usr/bin/time -v -o "results/$i.time" timeout -k 15s 19900s ./x "$n" 40 < input > "results/$i.jsonl"
+             test "$(wc -l < "results/$i.jsonl")" -eq 6
+             grep -E 'Elapsed|Maximum resident' "results/$i.time"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r156-${{ matrix.part }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
