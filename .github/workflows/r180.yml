@@ -1,0 +1,61 @@
+name: r180
+run-name: r180 matrix batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r180.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r180-matrix
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r180
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          echo "part=$PART cores=$(nproc)"
+          mkdir results
+          printf -v p "%02d" "$PART"
+          pids=()
+          for i in 0 1 2 3; do
+            mkdir -p "results/$i"
+            (set -e; ulimit -v 2700000
+              cat "r180/d$p-$i".* | base64 -d | gzip -d > "results/$i/model.bin"
+              sha256sum "results/$i/model.bin" > "results/$i/hash.txt"
+              /usr/bin/time -v -o "results/$i/time.txt" timeout -k 15s 7200s python r180/q.py "results/$i/model.bin" 6900 > "results/$i/summary.json"
+              rm "results/$i/model.bin"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r180-${{ matrix.part }}
+          path: |
+            results/*/summary.json
+            results/*/hash.txt
+            results/*/time.txt
+          retention-days: 7
+          if-no-files-found: error
