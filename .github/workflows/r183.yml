@@ -1,0 +1,62 @@
+name: r183
+run-name: r183 matrix batch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/r183.yml']
+permissions:
+  contents: read
+concurrency:
+  group: r183-matrix
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: r183
+          persist-credentials: false
+      - run: g++ -O3 -std=c++20 r183/q.cpp -o q
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          echo "part=$PART cores=$(nproc)"
+          mkdir -p results
+          printf -v p "%02d" "$PART"
+          pids=()
+          for i in 0 1 2 3; do
+            (
+              set -e
+              ulimit -v 1100000
+              for a in 0 1; do
+                d="$i-$a"
+                mkdir -p "results/$d"
+                f="r183/d$p-$d.txt"
+                sha256sum "$f" > "results/$d/hash.txt"
+                /usr/bin/time -v -o "results/$d/time.txt" timeout -k 15s 9000s ./q "$f" > "results/$d/summary.txt"
+              done
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r183-${{ matrix.part }}
+          path: |
+            results/*/summary.txt
+            results/*/hash.txt
+            results/*/time.txt
+          retention-days: 7
+          if-no-files-found: error
