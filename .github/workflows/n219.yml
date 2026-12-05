@@ -1,0 +1,67 @@
+name: n219
+run-name: n219
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/n219.yml']
+permissions:
+  contents: read
+concurrency:
+  group: n219
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            n219
+            r200
+          persist-credentials: false
+      - run: |
+          python3 -m venv .p
+          .p/bin/python -m pip install --no-input --only-binary=:all: numpy==2.3.5 scipy==1.17.0
+      - name: Synthetic enumeration control
+        if: matrix.part == 0
+        run: .p/bin/python n219/control.py
+      - env:
+          PART: ${{ matrix.part }}
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OMP_THREAD_LIMIT: '1'
+        run: |
+          set -euo pipefail
+          mkdir results
+          printf -v p "%02d" "$PART"
+          cat "r200/d$p".* | base64 -d | gzip -d > input.bin
+          sha256sum input.bin > results/input.sha256
+          mapfile -t cpus < <(.p/bin/python -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=chr(10))')
+          test "${#cpus[@]}" -ge 4
+          pids=()
+          for i in 0 1 2 3; do
+            (
+              ulimit -v 2900000
+              /usr/bin/time -v -o "results/$i.time" timeout -k 15s 20160s taskset -c "${cpus[i]}" env PYTHONPATH=r200 .p/bin/python n219/solve.py input.bin "$i" 19980 > "results/$i.json"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          rm input.bin
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: n219-${{ matrix.part }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
