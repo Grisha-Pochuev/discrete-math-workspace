@@ -1,0 +1,65 @@
+name: q236
+run-name: q236
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q236.yml']
+permissions:
+  contents: read
+concurrency:
+  group: q236
+  cancel-in-progress: false
+jobs:
+  q:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        p: [0,1]
+        q: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: q236
+          persist-credentials: false
+      - run: |
+          python3 -m venv .p
+          .p/bin/python -m pip install --no-input --only-binary=:all: numpy==2.3.5 scipy==1.17.0
+      - env:
+          P: ${{ matrix.p }}
+          Q: ${{ matrix.q }}
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OMP_THREAD_LIMIT: '1'
+        run: |
+          set -euo pipefail
+          mkdir results
+          cat q236/i${P}.part* | gzip -dc > in.bin
+          printf '%s  in.bin\n' "$(cat "q236/h${P}.txt")" | sha256sum -c -
+          sha256sum in.bin > results/h.txt
+          printf '%s  %s\n' "$(cat "q236/j${P}.txt")" "q236/c${P}.gz" | sha256sum -c -
+          mapfile -t cpus < <(.p/bin/python -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=chr(10))')
+          test "${#cpus[@]}" -ge 4
+          pids=()
+          for i in 0 1 2 3; do
+            (
+              if [ "$i" -lt 2 ]; then ulimit -v 4100000; else ulimit -v 1500000; fi
+              Q236_MASKS="q236/c${P}.gz" Q236_CHECKPOINT="results/${i}.partial.json" /usr/bin/time -v -o "results/${i}.time" timeout -k 15s 20220s taskset -c "${cpus[i]}" .p/bin/python q236/p.py in.bin "$i" 20010 q236/k.pem "$Q" > "results/${i}.json"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          rm in.bin
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q236-${{ matrix.p }}-${{ matrix.q }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
