@@ -1,0 +1,65 @@
+name: q240
+run-name: q240
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q240.yml']
+permissions:
+  contents: read
+concurrency:
+  group: q240
+  cancel-in-progress: false
+jobs:
+  q:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        p: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: q240
+          persist-credentials: false
+      - run: |
+          python3 -m venv .p
+          .p/bin/python -m pip install --no-input --only-binary=:all: numpy==2.3.5
+          g++ -O3 -std=c++17 q240/w.cc -o .p/w
+          g++ -O3 -std=c++17 q240/w0.cc -o .p/w0
+          g++ -O3 -std=c++17 q240/v.cc -o .p/v
+      - env:
+          P: ${{ matrix.p }}
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          mkdir results
+          I=$((P/4)); S=$((P%4)); if (( S == 3 )); then S=1; fi
+          cat q240/i${I}.part* | gzip -dc > in.bin
+          cat "q240/s${I}-${S}.bin" >> in.bin
+          printf '%s  in.bin\n' "$(cat "q240/h${I}-${S}.txt")" | sha256sum -c -
+          sha256sum in.bin > results/h.txt
+          mapfile -t cpus < <(.p/bin/python -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=chr(10))')
+          test "${#cpus[@]}" -ge 4
+          pids=()
+          for j in 0 1 2 3; do
+            (
+              ulimit -v 2700000
+              Q240_CHECKPOINT="results/${j}.partial.json" /usr/bin/time -v -o "results/${j}.time" timeout -k 15s 20220s taskset -c "${cpus[j]}" .p/bin/python q240/p.py in.bin "$j" 20010 q240/k.pem "$P" > "results/${j}.json"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          rm in.bin
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q240-${{ matrix.p }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
