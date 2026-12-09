@@ -1,0 +1,70 @@
+name: q238
+run-name: q238
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q238.yml']
+permissions:
+  contents: read
+concurrency:
+  group: q238
+  cancel-in-progress: false
+jobs:
+  q:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        p: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: q238
+          persist-credentials: false
+      - run: |
+          python3 -m venv .p
+          .p/bin/python -m pip install --no-input --only-binary=:all: numpy==2.3.5 scipy==1.17.0
+          g++ -O3 -std=c++17 q238/w.cc -o .p/w
+      - env:
+          P: ${{ matrix.p }}
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OMP_THREAD_LIMIT: '1'
+        run: |
+          set -euo pipefail
+          mkdir results
+          if (( P < 12 )); then I=$((P/3)); S=$((P%3)); M=main
+          elif (( P < 16 )); then I=$((P-12)); S=0; M=solo
+          else I=$((P-12)); S=0; M=main
+          fi
+          cat q238/i${I}.part* | gzip -dc > in.bin
+          cat "q238/s${I}-${S}.bin" >> in.bin
+          printf '%s  in.bin\n' "$(cat "q238/h${I}-${S}.txt")" | sha256sum -c -
+          sha256sum in.bin > results/h.txt
+          printf '%s  %s\n' "$(cat "q238/j${I}.txt")" "q238/c${I}.gz" | sha256sum -c -
+          printf '%s  %s\n' "$(cat "q238/l${I}.txt")" "q238/g${I}.bin" | sha256sum -c -
+          mapfile -t cpus < <(.p/bin/python -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=chr(10))')
+          test "${#cpus[@]}" -ge 4
+          pids=()
+          for j in 0 1 2 3; do
+            (
+              if [[ "$M" == solo ]] || (( j < 2 )); then ulimit -v 4100000; else ulimit -v 1500000; fi
+              Q238_MODE="$M" Q238_GROUPS="q238/g${I}.bin" Q238_MASKS="q238/c${I}.gz" Q238_CHECKPOINT="results/${j}.partial.json" /usr/bin/time -v -o "results/${j}.time" timeout -k 15s 20220s taskset -c "${cpus[j]}" .p/bin/python q238/p.py in.bin "$j" 20010 q238/k.pem "$((3*I+S))" > "results/${j}.json"
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          rm in.bin
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q238-${{ matrix.p }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
