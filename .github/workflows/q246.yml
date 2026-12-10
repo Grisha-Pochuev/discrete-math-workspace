@@ -1,0 +1,83 @@
+name: q246
+run-name: q246
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q246.yml']
+permissions:
+  contents: read
+concurrency:
+  group: q246
+  cancel-in-progress: false
+jobs:
+  q:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        p: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            q246
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p out
+          g++ -O3 -std=c++17 q246/m.cc -o m
+          python3 q246/assemble.py q246 b
+          printf '%s  b\n' "$(cat q246/SH)" | sha256sum -c -
+      - env:
+          P: ${{ matrix.p }}
+        run: |
+          set -euo pipefail
+          sha256sum b > out/h.txt
+          mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=chr(10))')
+          test "${#cpus[@]}" -ge 4
+          pids=()
+          for j in 0 1 2 3; do
+            (
+              set +e
+              export RESULT_SLOT="$j" RETURN_BEST=1 FAST_LOG=1
+              group='-'
+              if (( j > 0 )); then group=q246/g; fi
+              if (( j >= 2 )); then export SETTLE=1; fi
+              case "$j" in
+                0) variant=a ;;
+                1) variant=b ;;
+                2) variant=c; export SETTLE_CYCLE=9001 ;;
+                3) variant=d; export SETTLE_CYCLE=28013 ;;
+              esac
+              printf '%s\n' "$variant" > "out/${j}.variant"
+              timeout -k 13s 20405s /usr/bin/time -v -o "out/${j}.time" taskset -c "${cpus[j]}" ./m b "out/${j}.json" 2 "$P" 20325 2 2000000000 "$group" >"out/${j}.txt" 2>"out/${j}.err"
+              rc=$?
+              printf '%s\n' "$rc" > "out/${j}.rc"
+              exit 0
+            ) &
+            pids+=("$!")
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
+          python3 - <<'PY'
+          import json,pathlib
+          ok=0
+          for j in range(4):
+              p=pathlib.Path(f'out/{j}.json')
+              if p.exists():
+                  d=json.loads(p.read_text())
+                  assert d['mode']==j and d['delta']<=0
+                  assert d['run']==int(__import__('os').environ['P'])
+                  ok+=1
+          assert ok>0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q246-${{ matrix.p }}
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
+
