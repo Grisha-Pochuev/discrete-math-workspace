@@ -1,0 +1,61 @@
+name: q247-audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q247-audit.yml']
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          python3 -m pip install -q numpy
+          python3 - <<'PY'
+          import hashlib, io, pathlib, urllib.request, numpy as np
+          root='https://raw.githubusercontent.com/Grisha-Pochuev/discrete-math-workspace/13f4bed331a2d41202ad845c96eee081791a9302/r85/'
+          Z={}; M={}
+          for n in ('g20','g21','g22','g23','g24','g26'):
+              with urllib.request.urlopen(root+n+'.bin',timeout=35) as f:
+                  b=f.read(9000000)
+              h=hashlib.sha256(b).hexdigest()
+              if n=='g26': assert h=='25a6faec977082b5b65e91c26109f3fde2386d6775d5aa0b375d0c65da407c94'
+              q=np.load(io.BytesIO(b),allow_pickle=False)
+              if 'i' not in q.files: continue
+              a=np.asarray(q['i'],dtype='<i4')
+              assert a.ndim==1 and a.min()>=0 and a.max()<2079471
+              Z[n]=a
+              if 'o' in q.files: Z[n+'_o']=np.asarray(q['o'],dtype='<i8')
+              M[n]=h
+          Z['digests']=np.array(sorted(M.items()))
+          np.savez_compressed('payload.bin.npz',**Z)
+          PY
+          cat >p.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIDFTCCAf2gAwIBAgIUc39gfEBb8G/WXFxe1wBOmG5msfswDQYJKoZIhvcNAQEL
+          BQAwGjEYMBYGA1UEAwwPTnVtZXJpYyBBcmNoaXZlMB4XDTI2MTIxMTA0MDMxN1oX
+          DTI2MTIxMzA0MDMxN1owGjEYMBYGA1UEAwwPTnVtZXJpYyBBcmNoaXZlMIIBIjAN
+          BgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArKpP5iC6Oz3fcpONiDlDFQWF51ls
+          pT0PLMA+59AvTJdgTjdkkEm+Zal7KFi0slzEvErp8cCLQZjTf/rM0FX7ETyKd6WY
+          NAQkk3YDSt4cJTZ2hloamdyk0xJ5GcoDsv6z3WwQMSHouD/Fb5iVJW9EFVwFKx8b
+          +LrtvlrlXuXNI9cYSNUcYPDDv6q0FU75H5hc1s8m3CRQCgAyRlmPO8wVmkqt0tqT
+          4T4yWR4sWi8fV8VZXhL7LVtGf5YABQtsXtbZLjh0mTog0d9+C+BilutVBBgPCFlP
+          n/+JeoEn8E8q++HCWc2/bgSHq4Bcpcr1FxQ4YSX6f0BpO53JMgfuMjCXUQIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUGLBTVvXbz93PyfJWbTEaaWZJCSEwHwYDVR0jBBgwFoAU
+          GLBTVvXbz93PyfJWbTEaaWZJCSEwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAQEAIxLDuOE44gozWetvpLjj4Az7/wuJXg6UbAue7I9lVqFgxw9wqyIc
+          aNl1KRIO65b+Q6Ub5+NY8G5QfB2/F71y7h/fJPqHA9478ErL/jjPFEdnXOTS4bZ3
+          h+Tanu2O8cSNc78g6QoA3iyofzkmQJdb5j/Y69xgpxd6kxuUDwLmMeFW63A+llXJ
+          nJyaAYvjpgsJj8NCoUoZoLIp6qNQcy35AEi1Lwq/Bs/vmUDSLYQlRe25qttQKwab
+          aa93IH4JX5xwzP5qKB8gWyDrs8xEi1itAymVsQOC+ilm0TJig6s+zuJLeDZYJmAB
+          VuM72qh3WTVHyuNifW01X4/yG+9U6bbivg==
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in payload.bin.npz -out q.bin p.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: q247-audit
+          path: q.bin
+          retention-days: 1
+          if-no-files-found: error
