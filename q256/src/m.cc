@@ -1,0 +1,317 @@
+#include <bits/stdc++.h>
+using namespace std;
+using I=int64_t; using L=__int128_t;
+int N;
+template<class T> vector<T> op(string f){ifstream s(f,ios::binary|ios::ate);assert(s&&s.tellg()%sizeof(T)==0);vector<T>r(s.tellg()/sizeof(T));s.seekg(0);s.read((char*)r.data(),r.size()*sizeof(T));assert(s);return r;}
+I key(int a,int b){if(a>b)swap(a,b);return I(a)*N+b;}
+struct Arc{int to,w;I id;};
+struct S{int end,d;vector<int> c;vector<I> a;};
+int main(int ac,char**av){
+ assert(ac==7||ac==8);int arm=stoi(av[1]),seed=stoi(av[2]),trials=stoi(av[3]); int lim=getenv("CHAIN_DEPTH")?atoi(getenv("CHAIN_DEPTH")):84; int seconds=getenv("CHAIN_SECONDS")?atoi(getenv("CHAIN_SECONDS")):25; assert(1<=lim&&lim<=192&&seconds>=1); string out=av[4];
+ int shard=getenv("LANE_SHARD")?atoi(getenv("LANE_SHARD")):0;
+ int shards=getenv("LANE_SHARDS")?atoi(getenv("LANE_SHARDS")):1;
+ int gain=getenv("LANE_GAIN")?atoi(getenv("LANE_GAIN")):1;
+ int bw=getenv("LANE_WIDTH")?atoi(getenv("LANE_WIDTH")):8;
+ assert(0<=shard&&shard<shards&&shards<=20&&gain>=1&&gain<=3&&bw>=4&&bw<=32);
+ mt19937 gen(seed);
+ ifstream f(av[5],ios::binary);
+ auto read=[&](auto &v,size_t n){v.resize(n);if(n)f.read((char*)v.data(),n*sizeof(v[0]));assert(f);};
+ vector<int> h;read(h,6);vector<I> ref;read(ref,1);
+ N=h[1];const int nf=h[2],ne=h[3],ns=h[4],nc=h[5],slot=stoi(av[6]);
+ assert(h[0]==0x2432&&N>4&&N<=1000000&&nf>=0&&nc>=1&&nf+nc==N&&ne>=nc&&ne<=4000000&&ns>=1&&ns<=16&&slot>=0&&slot<ns);
+ vector<array<int,2>> ff;vector<int> u,v,C;vector<uint8_t>edgeTag;read(ff,nf);read(u,ne);read(v,ne);read(C,ne);read(edgeTag,ne);
+ vector<vector<int>> bank(ns);for(auto& x:bank)read(x,nc);assert(f.peek()==EOF);
+ vector<I>E,F;E.reserve(ne);F.reserve(nf);
+ for(int j=0;j<ne;j++){assert(0<=u[j]&&u[j]<v[j]&&v[j]<N&&C[j]>=0&&edgeTag[j]<3);E.push_back(key(u[j],v[j]));}
+ assert(is_sorted(E.begin(),E.end())&&adjacent_find(E.begin(),E.end())==E.end());
+ for(auto [a,b]:ff){assert(0<=a&&a<N&&0<=b&&b<N&&a!=b);F.push_back(key(a,b));}
+ auto route=[&](const vector<int>& x){
+   assert(is_sorted(x.begin(),x.end())&&adjacent_find(x.begin(),x.end())==x.end());
+   vector<array<int,2>> A(N,{-1,-1});I sc=0;
+   auto link=[&](int a,int b){assert(A[a][1]<0&&A[b][1]<0&&A[a][0]!=b&&A[b][0]!=a);
+     (A[a][0]<0?A[a][0]:A[a][1])=b;(A[b][0]<0?A[b][0]:A[b][1])=a;};
+   for(int j:x){assert(0<=j&&j<ne);sc+=C[j];link(u[j],v[j]);}
+   assert(sc==ref[0]);
+   for(auto [a,b]:ff)link(a,b);
+   vector<char> seen(N);vector<int> t;int a=0,old=A[0][0];
+   for(int i=0;i<N;i++){assert(0<=a&&a<N&&!seen[a]);seen[a]=1;t.push_back(a);auto [v,w]=A[a];assert(v>=0&&w>=0&&(v==old||w==old));int b=v==old?w:v;old=a;a=b;}
+   assert(a==0);return t;
+ };
+ auto T=route(bank[slot]);auto base=route(bank[0]);
+ assert(T.size()==size_t(N)&&E.size()==C.size());sort(F.begin(),F.end());assert(adjacent_find(F.begin(),F.end())==F.end());
+ vector<int>P(N,-1),W(N,-1),active;vector<array<int,2>>B(N,{-1,-1});
+ for(int j=0;j<N;j++){assert(0<=T[j]&&T[j]<N&&P[T[j]]<0);P[T[j]]=j;}
+ auto baseEdge=[&](int a,int b){int i=abs(P[a]-P[b]);return i==1||i==N-1;};
+ for(I e:F)assert(0<=e/N&&e/N<e%N&&e%N<N&&baseEdge(e/N,e%N));
+ for(size_t s=0;s<E.size();s++){I e=E[s];int a=e/N,b=e%N;assert(0<=a&&a<b&&b<N&&C[s]>=0);
+  if(!baseEdge(a,b)||binary_search(F.begin(),F.end(),e))continue;
+  int i=P[a],j=P[b];if((j+1)%N==i){swap(i,j);swap(a,b);}
+  assert((i+1)%N==j&&W[i]<0);W[i]=C[s];B[a][1]=B[b][0]=i;active.push_back(i);
+ }
+ assert(active.size()+F.size()==size_t(N));
+ vector<vector<Arc>> G(N);
+ for(size_t s=0;s<E.size();s++){
+  I e=E[s];int a=e/N,b=e%N;
+  if((B[a][0]<0&&B[a][1]<0)||(B[b][0]<0&&B[b][1]<0)||baseEdge(a,b))continue;
+  G[a].push_back({b,C[s],e});G[b].push_back({a,C[s],e});
+ }
+  vector<I> reference, current;
+ assert(base.size()==size_t(N));
+ for(int i=0;i<N;i++){reference.push_back(key(base[i],base[(i+1)%N]));current.push_back(key(T[i],T[(i+1)%N]));}
+ sort(reference.begin(),reference.end());sort(current.begin(),current.end());
+ vector<I> change;set_symmetric_difference(reference.begin(),reference.end(),current.begin(),current.end(),back_inserter(change));
+ vector<char> marked(N),hot(N);
+ for(I e:change){int a=e/N,b=e%N;marked[a]=marked[b]=hot[a]=hot[b]=1;}
+ for(int v=0;v<N;v++)if(marked[v]){for(auto e:G[v])hot[e.to]=1;}
+ vector<char> portal(N);
+ for(int i=0;i<ne;i++)if(edgeTag[i]==2&&!baseEdge(u[i],v[i])){
+  portal[u[i]]=portal[v[i]]=1;
+ }
+ cerr<<"portals "<<count(portal.begin(),portal.end(),1)<<"\n";
+ vector<pair<int,bool>> anchors;
+ for(auto i:active)if((!(arm&32)||hot[T[i]]||hot[T[(i+1)%N]])&&(!(arm&4096)||portal[T[i]]||portal[T[(i+1)%N]])){anchors.emplace_back(i,false);anchors.emplace_back(i,true);}
+ trials=min(trials,int((anchors.size()+shards-1-shard)/shards));shuffle(anchors.begin(),anchors.end(),gen);
+ cerr<<"anchor_pool "<<anchors.size()<<"\n";
+ vector<I> pi(N);
+ int mul=getenv("POT_MUL")?atoi(getenv("POT_MUL")):0;
+ assert(0<=mul&&mul<=4);
+ if(ac==8){ifstream pf(av[7]);for(I &p:pi){pf>>p;assert(pf);}I vv;assert(!(pf>>vv));}
+ cerr<<"potential "<<mul<<"\n";
+ vector<int> minStep(N,100000000);
+ for(int v=0;v<N;v++)for(auto e:G[v])for(int j:B[e.to])if(j>=0){
+  int w=e.w-W[j];minStep[v]=min(minStep[v],w);
+ }
+ auto ringCount=[&](const S&s,int cut,I add){
+  array<int,193> c,uf;
+  int m=s.c.size();
+  copy(s.c.begin(),s.c.end(),c.begin());
+  if(cut>=0)c[m++]=cut;
+  sort(c.begin(),c.begin()+m);
+  iota(uf.begin(),uf.begin()+m,0);
+  auto find=[&](int a){while(a!=uf[a])a=uf[a];return a;};
+  auto at=[&](int a){return (lower_bound(c.begin(),c.begin()+m,P[a])-c.begin()+m-1)%m;};
+  int rings=0;
+  auto unite=[&](I e){int a=find(at(e/N)),b=find(at(e%N));if(a!=b)uf[a]=b;else ++rings;};
+  for(I e:s.a)unite(e);unite(add);return rings;
+ };
+ auto conn=[&](const S&s,I close){return ringCount(s,-1,close)==1;};
+ I topologyChecks=0,topologyRings=0;
+ array<I,193> reached={},closed={},connected={},joined={};I reverseTries=0,jointChecks=0,jointPass=0;I checks=0,expanded=0,sel=0;
+ int best=INT_MAX, longest=0,bestlen=0,deepBest=INT_MAX,deepLen=0,bestFrom=0,deepFrom=0;vector<int>bc,dc;vector<I>ba,da;
+ auto has=[](const auto&a,auto x){return find(a.begin(),a.end(),x)!=a.end();};
+ auto deadline=chrono::steady_clock::now()+chrono::seconds(seconds);
+ int tested=0;vector<int> stamp(N,-1),price(N);int width=bw; vector<int> tag(N,-1),value(N),curTag(N,-1),curCost(N);I relaxations=0,caps=0; int epoch=0;
+ map<pair<vector<I>,vector<I>>,I> unique20;
+ auto record=[&](const S&s,I e,I c){
+  if(s.c.size()<20)return;
+  pair<vector<I>,vector<I>> p;
+  for(int r:s.c)p.first.push_back(key(T[r],T[(r+1)%N]));
+  p.second=s.a;p.second.push_back(e);
+  sort(p.first.begin(),p.first.end());sort(p.second.begin(),p.second.end());
+  auto a=unique20.emplace(move(p),c);assert(a.first->second==c);
+ };
+ for(;tested<trials && chrono::steady_clock::now()<deadline;tested++){
+  auto [j,rev]=anchors[shard+tested*shards];int a=T[j],b=T[(j+1)%N];if(rev)swap(a,b);
+  for(auto e:G[a]){stamp[e.to]=tested;price[e.to]=e.w;}
+
+  vector<int> front;
+  if(arm&16){
+   for(auto e:G[a]){tag[e.to]=tested;value[e.to]=e.w;front.push_back(e.to);}
+   for(int step=1;step<=2;step++){
+    ++epoch; vector<int> next;
+    // Freeze predecessor values at each layer so a relaxation never propagates twice.
+    vector<pair<int,int>> incoming;for(int u:front)incoming.emplace_back(u,step==1?price[u]:curCost[u]);
+    sort(incoming.begin(),incoming.end(),[](auto u,auto v){return tie(u.second,u.first)<tie(v.second,v.first);});
+    int ops=0;
+    for(auto [w,c]:incoming){
+     for(int r:B[w]){
+      if(r<0)continue;
+      int u=T[r]==w?T[(r+1)%N]:T[r];
+      for(auto e:G[u]){
+       if(++ops>60000)break;
+       int z=e.to, d=e.w-W[r]+c;
+       if(curTag[z]!=epoch){curTag[z]=epoch;curCost[z]=d;next.push_back(z);}
+       else curCost[z]=min(curCost[z],d);
+      }
+      if(ops>60000)break;
+     }
+     if(ops>60000)break;
+    }
+    relaxations+=min(ops,60000);
+    caps+=(ops>60000);
+    for(int u:next){if(tag[u]!=tested){tag[u]=tested;value[u]=curCost[u];}else value[u]=min(value[u],curCost[u]);}
+    front=move(next);
+   }
+  }
+  unordered_map<int,vector<S>> reverseBank;
+  if(arm&128){
+   vector<S> back{{a,-W[j],{j},{}}};
+   for(int depth=1;depth<=8&&!back.empty();depth++){
+    if(depth==2||depth==4||depth==8)for(const auto&t:back)reverseBank[t.end].push_back(t);
+    if(depth==8)break;
+    vector<S> cand;
+    for(const S&t:back)for(auto e:G[t.end]){
+     if(has(t.a,e.id))continue;
+     for(int r:B[e.to]){
+      if(r<0||has(t.c,r))continue;
+      int d=t.d+e.w-W[r],w=T[r]==e.to?T[(r+1)%N]:T[r];
+      ++reverseTries;if(d>80)continue;
+      S u=t;u.end=w;u.d=d;u.c.push_back(r);u.a.push_back(e.id);cand.push_back(move(u));
+     }
+    }
+    auto rank=[&](const S&c){return c.d+min(400,minStep[c.end])/4;};
+    sort(cand.begin(),cand.end(),[&](const S&x,const S&y){return tuple(rank(x),x.d,x.end,x.c)<tuple(rank(y),y.d,y.end,y.c);});
+    back.clear();unordered_set<int>endSector;
+    for(auto &c:cand)if(endSector.insert(P[c.end]/128).second){
+      back.push_back(move(c));if(back.size()==4)break;
+    }
+   }
+  }
+  vector<S> q{{b,-W[j],{j},{}}};
+  for(int k=1;k<=lim&&!q.empty();k++){
+   reached[k]+=q.size();longest=max(longest,k);
+   vector<tuple<int,int,int,Arc,int>> pool;
+   for(int z=0;z<(int)q.size();z++){
+    const S&s=q[z];int v=s.end;
+    if(k>=4&&a!=v&&stamp[v]==tested&&!has(s.a,key(a,v))){
+     ++closed[k];int delta=s.d+price[v];
+     if(delta<=max(80,best==INT_MAX?80:best+20)&&conn(s,key(a,v))){
+      connected[k]++; record(s,key(a,v),delta); if(k>=20&&delta<deepBest){deepBest=delta;deepLen=k;deepFrom=1;dc=s.c;da=s.a;da.push_back(key(a,v));}
+      if(delta<best){best=delta;bestlen=k;bestFrom=1;bc=s.c;ba=s.a;ba.push_back(key(a,v));}
+     }
+    }
+    if((arm&128)&&k>=3&&k<lim&&!reverseBank.empty()){
+     for(auto e:G[v]){
+      auto found=reverseBank.find(e.to);
+      if(found==reverseBank.end()||has(s.a,e.id))continue;
+      for(const S& t:found->second){
+       ++jointChecks;
+       int delta=s.d+t.d+W[j]+e.w,k2=k+int(t.c.size())-1;
+       if(delta>80||k2>lim||k2<4||has(t.a,e.id))continue;
+       if(any_of(t.c.begin()+1,t.c.end(),[&](int c){return has(s.c,c);})||
+          any_of(t.a.begin(),t.a.end(),[&](I x){return has(s.a,x);}))continue;
+       S u=s;u.c.insert(u.c.end(),t.c.begin()+1,t.c.end());u.a.insert(u.a.end(),t.a.begin(),t.a.end());
+       if(conn(u,e.id)){
+        ++jointPass;++joined[k2];++connected[k2];record(u,e.id,delta);
+        if(k2>=20&&delta<deepBest){deepBest=delta;deepLen=k2;deepFrom=2;dc=u.c;da=u.a;da.push_back(e.id);}
+        if(delta<best){best=delta;bestlen=k2;bestFrom=2;bc=u.c;ba=u.a;ba.push_back(e.id);}
+       }
+      }
+     }
+    }
+    if(k==lim)continue;
+    int checked=0;
+    for(auto e:G[v]){
+     if((++checked&1023)==0&&chrono::steady_clock::now()>deadline)break;
+     if(has(s.a,e.id))continue;
+     for(int r:B[e.to]){
+      if(r<0||has(s.c,r))continue;
+      ++checks;
+      int d=s.d+e.w-W[r], last=s.c.back();
+      if(!(arm&1) && 2*e.w-W[last]-W[r]>8)continue;
+      if(d>80)continue;
+      int w=T[r]==e.to?T[(r+1)%N]:T[r];
+      int bonus=(arm&2?min(0,minStep[w]):0);
+      pool.emplace_back(4*(d+bonus)-int(mul*pi[w]/64)+gain*(arm&4?(arm&16?(tag[w]==tested?min(400,value[w]):400):(stamp[w]==tested?min(400,price[w]):400)):0),d,z,e,r);++expanded;
+     }
+    }
+   }
+   auto cmp=[](const auto&u,const auto&v){return tie(get<0>(u),get<1>(u),get<2>(u),get<3>(u).id,get<4>(u))<tie(get<0>(v),get<1>(v),get<2>(v),get<3>(v).id,get<4>(v));};
+   vector<S>next;
+   if((arm&256)&&(!(arm&512)||k>=((arm&1024)?6:10))){
+    const int base=((arm&1024)?2:4)*width;
+    if(pool.size()>size_t(base)){nth_element(pool.begin(),pool.begin()+base,pool.end(),cmp);pool.resize(base);}
+    if(pool.size()>size_t(width)){
+     auto score=[&](auto &cand){
+      auto &[rank,d,z,e,r]=cand;
+      int rings=ringCount(q[z],r,e.id);++topologyChecks;topologyRings+=rings;
+      rank+=48*rings;
+     };
+     if(arm&2048){
+      sort(pool.begin(),pool.end(),cmp);
+      decltype(pool) heap;
+      heap.reserve(width);
+      for(auto cand:pool){
+       // The tuple before the nonnegative penalty is a lower bound,
+       // including secondary keys used to break a tie in the first key.
+       if(heap.size()==size_t(width)&&!cmp(cand,heap.front()))break;
+       score(cand);
+       if(heap.size()==size_t(width)){
+        if(!cmp(cand,heap.front()))continue;
+        pop_heap(heap.begin(),heap.end(),cmp);heap.back()=cand;
+       }else heap.push_back(cand);
+       push_heap(heap.begin(),heap.end(),cmp);
+      }
+      assert(heap.size()==size_t(width));
+      pool=move(heap);
+     }else{
+      for(auto &cand:pool)score(cand);
+      nth_element(pool.begin(),pool.begin()+width,pool.end(),cmp);pool.resize(width);
+     }
+    }
+    sort(pool.begin(),pool.end(),cmp);
+   }else if(!(arm&64)||pool.size()<=size_t(width)){
+    if(pool.size()>size_t(width)){nth_element(pool.begin(),pool.begin()+width,pool.end(),cmp);pool.resize(width);}
+    sort(pool.begin(),pool.end(),cmp);
+   }else{
+    // Keep the four lowest-ranked candidates and reserve the rest for new end sectors.
+    const int base=width/2;
+    nth_element(pool.begin(),pool.begin()+base,pool.end(),cmp);
+    sort(pool.begin(),pool.begin()+base,cmp);
+    auto sector=[&](const auto&x){auto e=get<3>(x);int r=get<4>(x);int w=T[r]==e.to?T[(r+1)%N]:T[r];return P[w]/128;};
+    static vector<int> ib((N+127)/128,-1);
+    vector<int> reset;
+    for(int i=0;i<base;i++){int j=sector(pool[i]);if(ib[j]==-1)reset.push_back(j);ib[j]=-2;}
+    vector<int> buckets;
+    for(int i=base;i<int(pool.size());i++){
+     auto k=sector(pool[i]);auto j=ib[k];
+     if(j==-2)continue;
+     if(j==-1){ib[k]=i;buckets.push_back(k);reset.push_back(k);}
+     else if(cmp(pool[i],pool[j]))ib[k]=i;
+    }
+    vector<int> good;for(int k:buckets)good.push_back(ib[k]);
+    sort(good.begin(),good.end(),[&](int i,int j){return cmp(pool[i],pool[j]);});
+    auto choose=vector(pool.begin(),pool.begin()+base);
+    vector<char> selected(pool.size());
+    for(int k:good){if(choose.size()>=size_t(width))break;choose.push_back(pool[k]);selected[k]=1;}
+    if(choose.size()<size_t(width)){
+     vector<int> rest;for(int i=base;i<(int)pool.size();i++)if(!selected[i])rest.push_back(i);
+     sort(rest.begin(),rest.end(),[&](int i,int j){return cmp(pool[i],pool[j]);});
+     for(int k:rest){if(choose.size()>=size_t(width))break;choose.push_back(pool[k]);}
+    }
+    for(int j:reset)ib[j]=-1;
+    pool=move(choose);
+   }
+   for(auto &[rank,d,z,e,r]:pool){
+    S s=q[z];s.end=T[r]==e.to?T[(r+1)%N]:T[r];s.d=d;s.c.push_back(r);s.a.push_back(e.id);
+    next.push_back(move(s));++sel;
+   }
+   q=move(next);
+  }
+  if(best<0)break;
+ }
+ cerr<<"profile "<<lim<<' '<<bw<<' '<<gain<<' '<<shard<<' '<<shards<<' '<<slot<<"\n";
+ cerr<<"orig "<<bestFrom<<' '<<deepFrom<<"\n";
+ cerr<<"jh";for(int k=1;k<=lim;k++)cerr<<' '<<joined[k];cerr<<"\n";
+ cerr<<"join "<<reverseTries<<' '<<jointChecks<<' '<<jointPass<<"\n";
+ cerr<<"topology "<<topologyChecks<<' '<<topologyRings<<"\n";
+ cerr<<"precompute "<<relaxations<<' '<<caps<<"\n";
+ cout<<arm<<' '<<seed<<' '<<tested<<' '<<checks<<' '<<expanded<<' '<<sel<<' '<<longest<<' '<<best<<' '<<bestlen<<"\n";
+ for(int k=1;k<=lim;k++)cout<<k<<' '<<reached[k]<<' '<<closed[k]<<' '<<connected[k]<<"\n";
+ if(deepBest<INT_MAX){
+   cerr<<"deep "<<deepBest<<' '<<deepLen<<"\n";
+   ofstream f(out+".deep",ios::binary);for(int i:dc){I k=key(T[i],T[(i+1)%N]);f.write((char*)&k,8);}for(I k:da)f.write((char*)&k,8);assert(f);
+ }
+ if(best<INT_MAX){
+  ofstream f(out,ios::binary);for(int i:bc){I k=key(T[i],T[(i+1)%N]);f.write((char*)&k,8);}for(I k:ba)f.write((char*)&k,8);assert(f);
+ }
+{
+  ofstream f0(out+".unique");
+  for(auto&[obj,d]:unique20){
+   f0<<d<<' '<<obj.first.size();
+   for(I z:obj.first)f0<<' '<<z;for(I z:obj.second)f0<<' '<<z;
+   f0<<'\n';
+  }
+  assert(f0);
+ }
+}
