@@ -1,0 +1,50 @@
+name: q258r
+run-name: q258r
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q258r.yml']
+permissions:
+  actions: read
+concurrency:
+  group: q258r
+  cancel-in-progress: false
+jobs:
+  q:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          python3 - <<'PY'
+          from hashlib import file_digest
+          from pathlib import Path
+          import os, re, subprocess, zipfile
+          rows = [["q258-2",16708302688,"04a6ec60321e7922f2ed10e4033f875594018286e9b85dcec068feac77b1bdbf"],["q258-5",16708056691,"6524a754a4c5deb8fa31d47b5009ba9f6c04f66158b650f784c0e28dfae7abf7"],["q258-12",16707289113,"89c6cc136ccee3cb900a33ac0cc165bfd30360fc4eb03e86f04f84dab2b60cba"]]
+          stage = Path('out')
+          for name, ident, digest in rows:
+              p = Path('in.zip')
+              with p.open('wb') as dst:
+                  subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{ident}/zip'], stdout=dst, check=True)
+              with p.open('rb') as f:
+                  assert file_digest(f, 'sha256').hexdigest() == digest
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None
+                  items = [i for i in z.infolist() if not i.is_dir() and re.fullmatch(r'(?:[^/]+/)*[0-3](?:[.]rc|[.]time|/journal[.]json|/[0-9]{4}/(?:stdout|stderr|r[.]i64(?:[.]deep)?))', i.filename)]
+                  assert len(items) == len({i.filename for i in items}) and len(items)>20
+                  assert all(i.file_size<1000000 for i in items)
+                  with zipfile.ZipFile(stage/(name+'.zip'), 'w', compression=zipfile.ZIP_DEFLATED) as f:
+                      for i in items:
+                          f.writestr(i.filename,z.read(i))
+              p.unlink()
+              print(name,digest,len(items))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: q258r
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
