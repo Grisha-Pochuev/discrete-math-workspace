@@ -1,0 +1,39 @@
+name: q264
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/q264.yml']
+permissions:
+  contents: read
+jobs:
+  compute:
+    name: t${{ matrix.slot }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        slot: ['00','01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19']
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: q264
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install scipy==1.17.0 cryptography==46.0.5
+      - working-directory: q264
+        run: python solve.py "inputs/t${{ matrix.slot }}.npz" out --seconds 20100 --threads 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t${{ matrix.slot }}
+          path: q264/out/
+          retention-days: 7
+          if-no-files-found: warn
